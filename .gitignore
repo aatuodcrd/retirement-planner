@@ -1,0 +1,8 @@
+node_modules
+dist
+.DS_Store
+*.log
+
+# QA artifacts (bundled output / test scratch)
+.qa/app-ssr.mjs
+.qa/*-out.txt
