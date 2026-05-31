@@ -53,8 +53,18 @@ export const defaultInput = {
   pvdEmployerRate: 5,       // % ที่นายจ้างสมทบ
 }
 
-// เพดานค่าจ้างประกันสังคม (ฐานคำนวณเงินสมทบ/บำนาญ)
-const SS_WAGE_CAP = 15000
+// ปีปฏิทิน (ค.ศ.) ที่ใช้คำนวณระยะเพดาน ปกส.
+const CURRENT_YEAR = 2026
+
+// เพดานค่าจ้าง ปกส. ตาม พรบ. ประกันสังคม (แก้ไข 2569) — 3 ระยะ
+// ระยะ 1: 2569-2571 (2026-2028) = 17,500 บาท (+125/ด. จากเดิม 750 → 875 บาท)
+// ระยะ 2: 2572-2574 (2029-2031) = 20,000 บาท
+// ระยะ 3: 2575+   (2032+)      = 23,000 บาท
+function getSSWageCap(year) {
+  if (year >= 2032) return 23000
+  if (year >= 2029) return 20000
+  return 17500
+}
 
 // ค่าใช้จ่ายรวมต่อเดือนวันนี้ (ไม่รวมหนี้ที่จะหมด เพราะหนี้คิดแยกตามปี)
 function baseMonthlyExpenseToday(i) {
@@ -123,30 +133,36 @@ export function buildAccumulation(i) {
 // ไม่ครบ => บำเหน็จ (เงินก้อนครั้งเดียว)
 // ============================================================
 export function buildSocialSecurity(i) {
-  if (Number(i.includeSS) !== 1) {
-    return { enabled: false, isPension: false, monthlyPension: 0, lumpSum: 0, startAge: 0, totalYears: 0 }
-  }
+  const salary = Number(i.monthlySalary) || 0
   const yearsToRetire = Math.max(0, Math.round(i.retireAge - i.currentAge))
+  const retireYear = CURRENT_YEAR + yearsToRetire
+
+  // เพดานที่ใช้คำนวณบำนาญ/บำเหน็จ = เพดานระยะปัจจุบัน (17,500) เป็นค่าคงที่
+  // ไม่ project ไปถึง phase ในอนาคต เพื่อให้ตรงกับตารางอ้างอิงของ สปส.
+  const currentCap = getSSWageCap(CURRENT_YEAR)
+  const cappedWage = Math.min(currentCap, salary)
+  const currentMonthlyContrib = Math.round(cappedWage * 0.05)
+
+  if (Number(i.includeSS) !== 1) {
+    return { enabled: false, isPension: false, monthlyPension: 0, lumpSum: 0, startAge: 0, totalYears: 0, phaseCap: currentCap, currentMonthlyContrib, retireYear }
+  }
+
   const totalYears = (Number(i.ssCurrentYears) || 0) + yearsToRetire
-  const cappedWage = Math.min(SS_WAGE_CAP, Number(i.monthlySalary) || 0)
-  const startAge = Math.max(55, Math.round(i.retireAge)) // รับบำนาญได้เมื่ออายุ 55+
+  const startAge = Math.max(55, Math.round(i.retireAge))
 
   if (totalYears >= 15) {
-    // 20% สำหรับ 15 ปีแรก + 1.5% ต่อทุกปีที่เกิน
+    // 20% สำหรับ 15 ปีแรก + 1.5% ต่อทุกปีที่เกิน (สูตร สปส. ม.33)
     const rate = 0.2 + 0.015 * Math.max(0, totalYears - 15)
     return {
-      enabled: true,
-      isPension: true,
+      enabled: true, isPension: true,
       monthlyPension: Math.round(cappedWage * rate),
-      lumpSum: 0,
-      startAge,
-      totalYears,
-      rate,
+      lumpSum: 0, startAge, totalYears, rate,
+      phaseCap: currentCap, currentMonthlyContrib, retireYear,
     }
   }
   // บำเหน็จโดยประมาณ: เงินสมทบชราภาพ ลูกจ้าง 3% + นายจ้าง 3% = 6% ของค่าจ้าง(เพดาน)
   const lumpSum = Math.round(cappedWage * 0.06 * 12 * totalYears)
-  return { enabled: true, isPension: false, monthlyPension: 0, lumpSum, startAge, totalYears, rate: 0 }
+  return { enabled: true, isPension: false, monthlyPension: 0, lumpSum, startAge, totalYears, rate: 0, phaseCap: currentCap, currentMonthlyContrib, retireYear }
 }
 
 // ============================================================
@@ -299,6 +315,81 @@ export function analyze(i) {
     extraMonthly: Math.round(extraMonthly),
     withdrawMonthly,
     monthlyIncomeFromNest: Math.round(monthlyIncomeFromNest),
+  }
+}
+
+// ============================================================
+// ส่วนที่ 5: คำแนะนำเฉพาะบุคคล
+// ค้นหา action ที่เล็กที่สุดที่ทำให้แผนสำเร็จ (หรือ slack ที่ทำได้ถ้าดีอยู่แล้ว)
+// ============================================================
+export function buildSuggestions(i, result) {
+  const retireAge = Number(i.retireAge)
+  const currentAge = Number(i.currentAge)
+  const curSaving = Number(i.monthlySaving) || 0
+  const curExp = Number(i.monthlyExpense) || 0
+  const curReturn = Number(i.returnPre) || 0
+
+  if (result.onTrack) {
+    // หาว่าเกษียณเร็วขึ้นได้กี่ปี
+    let yearsEarlier = 0
+    for (let y = 1; y <= 15; y++) {
+      if (retireAge - y <= currentAge + 1) break
+      if (!analyze({ ...i, retireAge: retireAge - y }).onTrack) break
+      yearsEarlier = y
+    }
+    // หาว่าลดการออมได้เท่าไหร่ (ขั้น 500)
+    let savingCut = 0
+    for (let cut = 500; cut <= curSaving; cut += 500) {
+      if (!analyze({ ...i, monthlySaving: curSaving - cut }).onTrack) break
+      savingCut = cut
+    }
+    // หาว่าใช้จ่ายเพิ่มได้เท่าไหร่ (ขั้น 1000, สูงสุด 50,000)
+    let expIncrease = 0
+    for (let inc = 1000; inc <= 50000; inc += 1000) {
+      if (!analyze({ ...i, monthlyExpense: curExp + inc }).onTrack) break
+      expIncrease = inc
+    }
+    return {
+      onTrack: true,
+      yearsEarlier,
+      earlierRetireAge: retireAge - yearsEarlier,
+      savingCut,
+      minSaving: curSaving - savingCut,
+      expIncrease,
+      maxExp: curExp + expIncrease,
+    }
+  }
+
+  // off-track: หา action ที่เล็กที่สุดในแต่ละมิติ
+  let yearsLater = 0
+  for (let y = 1; y <= 15; y++) {
+    if (analyze({ ...i, retireAge: retireAge + y }).onTrack) { yearsLater = y; break }
+  }
+  let returnInc = 0
+  for (let r = 0.5; r <= 5; r += 0.5) {
+    if (analyze({ ...i, returnPre: curReturn + r }).onTrack) { returnInc = r; break }
+  }
+  let expCut = 0
+  for (let cut = 1000; cut <= curExp; cut += 1000) {
+    if (analyze({ ...i, monthlyExpense: curExp - cut }).onTrack) { expCut = cut; break }
+  }
+  // SS tip: ถ้าสมทบยังไม่ครบ 15 ปี และอยู่ในช่วงที่ยังทำงาน
+  const ssPensionYearsLeft =
+    Number(i.includeSS) === 1 && !result.ss.isPension && result.ss.totalYears > 0
+      ? Math.max(0, 15 - result.ss.totalYears)
+      : 0
+
+  return {
+    onTrack: false,
+    extraMonthly: result.extraMonthly,
+    needMonthlySaving: result.needMonthlySaving,
+    yearsLater,
+    laterRetireAge: retireAge + yearsLater,
+    returnInc,
+    newReturn: curReturn + returnInc,
+    expCut,
+    newExpense: curExp - expCut,
+    ssPensionYearsLeft,
   }
 }
 

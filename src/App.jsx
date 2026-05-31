@@ -3,7 +3,7 @@ import {
   AreaChart, Area, LineChart, Line, BarChart, Bar,
   XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer,
 } from 'recharts'
-import { defaultInput, analyze, fmtBaht, fmtBahtShort } from './calc.js'
+import { defaultInput, analyze, buildSuggestions, fmtBaht, fmtBahtShort } from './calc.js'
 
 const COLORS = ['#4f8cff', '#ff9f43', '#2ecc71', '#ee5253', '#a55eea', '#26d0ce']
 const STORAGE_KEY = 'retirement-scenarios-v1'
@@ -68,6 +68,92 @@ function Section({ title, icon, children, extra }) {
     <div className="section">
       <h3 className="section-title">{icon} {title} {extra}</h3>
       <div className="grid">{children}</div>
+    </div>
+  )
+}
+
+function SuggestionsCard({ sug, input }) {
+  if (sug.onTrack) {
+    const hasAny = sug.yearsEarlier > 0 || sug.savingCut > 0 || sug.expIncrease > 0
+    if (!hasAny) return null
+    return (
+      <div className="card">
+        <h3>💡 ทางเลือกเพิ่มเติม (แผนดีอยู่แล้ว)</h3>
+        <p className="sug-intro">คุณมี "ช่องว่าง" เหลืออยู่ — เลือกใช้ประโยชน์ได้ตามต้องการ</p>
+        <div className="suggestions-list">
+          {sug.yearsEarlier > 0 && (
+            <div className="sug-item good">
+              <span className="sug-icon">🏖️</span>
+              <div>
+                <div>เกษียณเร็วขึ้นได้ <b>{sug.yearsEarlier} ปี</b> (อายุ <b>{sug.earlierRetireAge} ปี</b>) และยังถึงเป้าหมาย</div>
+              </div>
+            </div>
+          )}
+          {sug.savingCut > 0 && (
+            <div className="sug-item good">
+              <span className="sug-icon">💸</span>
+              <div>
+                <div>ลดการออมลงได้ <b>{fmtBaht(sug.savingCut)} บาท/เดือน</b> (เหลือออมแค่ {fmtBaht(sug.minSaving)} บาท/เดือน ก็ยังถึงเป้า)</div>
+              </div>
+            </div>
+          )}
+          {sug.expIncrease > 0 && (
+            <div className="sug-item good">
+              <span className="sug-icon">🎉</span>
+              <div>
+                <div>ใช้ชีวิตสบายขึ้นได้ <b>+{fmtBaht(sug.expIncrease)} บาท/เดือน</b> (ค่าใช้จ่ายรวม {fmtBaht(sug.maxExp)} บาท/เดือน ก็ยังถึงเป้า)</div>
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+    )
+  }
+
+  return (
+    <div className="card">
+      <h3>🔧 วิธีปรับแผนให้ถึงเป้า</h3>
+      <p className="sug-intro">ทำ 1 วิธีหรือหลายวิธีรวมกันก็ได้ — ยิ่งทำหลายทางยิ่งง่าย</p>
+      <div className="suggestions-list">
+        <div className="sug-item primary">
+          <span className="sug-icon">💰</span>
+          <div>
+            <div>ออมเพิ่ม <b>{fmtBaht(sug.extraMonthly)} บาท/เดือน</b> (จาก {fmtBaht(Number(input.monthlySaving))} → รวม {fmtBaht(sug.needMonthlySaving)} บาท/เดือน)</div>
+          </div>
+        </div>
+        {sug.yearsLater > 0 && (
+          <div className="sug-item">
+            <span className="sug-icon">🕐</span>
+            <div>
+              <div>เลื่อนเกษียณช้าลง <b>{sug.yearsLater} ปี</b> (อายุ {sug.laterRetireAge} ปี) — ได้ทั้งสะสมนานขึ้นและใช้เงินน้อยลง</div>
+            </div>
+          </div>
+        )}
+        {sug.returnInc > 0 && (
+          <div className="sug-item">
+            <span className="sug-icon">📈</span>
+            <div>
+              <div>เพิ่มผลตอบแทน <b>{sug.returnInc}%</b> (เป็น {sug.newReturn}%/ปี) เช่น ปรับสัดส่วนหุ้นในพอร์ตให้มากขึ้น</div>
+            </div>
+          </div>
+        )}
+        {sug.expCut > 0 && (
+          <div className="sug-item">
+            <span className="sug-icon">✂️</span>
+            <div>
+              <div>ลดค่าใช้จ่าย <b>{fmtBaht(sug.expCut)} บาท/เดือน</b> (จาก {fmtBaht(Number(input.monthlyExpense))} → เหลือ {fmtBaht(sug.newExpense)} บาท/เดือน)</div>
+            </div>
+          </div>
+        )}
+        {sug.ssPensionYearsLeft > 0 && (
+          <div className="sug-item tip">
+            <span className="sug-icon">🛡️</span>
+            <div>
+              <div>ส่งสมทบ ปกส. อีก <b>{sug.ssPensionYearsLeft} ปี</b> จะครบ 15 ปี → เปลี่ยนจาก "บำเหน็จก้อนเดียว" เป็น "บำนาญรายเดือนตลอดชีพ"</div>
+            </div>
+          </div>
+        )}
+      </div>
     </div>
   )
 }
@@ -137,6 +223,7 @@ export default function App() {
 
   const result = useMemo(() => analyze(input), [input])
   const { acc, req, div, ss } = result
+  const suggestions = useMemo(() => buildSuggestions(input, result), [input, result])
 
   // ผลของทุกแผน (สำหรับหน้าเทียบ)
   const allResults = useMemo(
@@ -220,28 +307,32 @@ export default function App() {
             </div>
             <Section title="ช่วงเวลา" icon="📅">
               <Field label="อายุปัจจุบัน" name="currentAge" value={input.currentAge} onChange={onChange} suffix="ปี" />
-              <Field label="อายุที่อยากเกษียณ" name="retireAge" value={input.retireAge} onChange={onChange} suffix="ปี" />
-              <Field label="อายุคาดหวัง" name="lifeExpectancy" value={input.lifeExpectancy} onChange={onChange} suffix="ปี" hint="ใช้เงินกี่ปีหลังเกษียณ" />
+              <Field label="อายุที่อยากเกษียณ" name="retireAge" value={input.retireAge} onChange={onChange} suffix="ปี" hint="อายุที่จะหยุดทำงานและเริ่มใช้เงินเก็บ" />
+              <Field label="อายุคาดหวัง" name="lifeExpectancy" value={input.lifeExpectancy} onChange={onChange} suffix="ปี" hint="วางแผนให้เงินพอใช้ถึงอายุนี้" />
             </Section>
 
             <Section title="รายได้ &amp; การออม" icon="💼">
-              <Field label="เงินเดือน" name="monthlySalary" value={input.monthlySalary} onChange={onChange} suffix="บาท/ด." />
-              <Field label="ขึ้นเงินเดือน/ปี" name="salaryGrowth" value={input.salaryGrowth} onChange={onChange} suffix="%" />
-              <Field label="ออมต่อเดือน" name="monthlySaving" value={input.monthlySaving} onChange={onChange} suffix="บาท/ด." />
-              <Field label="เพิ่มเงินออม/ปี" name="savingGrowth" value={input.savingGrowth} onChange={onChange} suffix="%" />
-              <Field label="เงินต้นที่มีอยู่" name="currentPrincipal" value={input.currentPrincipal} onChange={onChange} suffix="บาท" hint="เงินลงทุน/เงินเก็บปัจจุบัน" />
-              <Field label="ผลตอบแทนก่อนเกษียณ" name="returnPre" value={input.returnPre} onChange={onChange} suffix="%" hint="หุ้น/กองทุน ~7%" />
-              <Field label="ผลตอบแทนหลังเกษียณ" name="returnPost" value={input.returnPost} onChange={onChange} suffix="%" hint="พอร์ตปลอดภัย ~4%" />
+              <Field label="เงินเดือน" name="monthlySalary" value={input.monthlySalary} onChange={onChange} suffix="บาท/ด." hint="ใช้คำนวณ PVD และเงินสมทบ ปกส." />
+              <Field label="ขึ้นเงินเดือน/ปี" name="salaryGrowth" value={input.salaryGrowth} onChange={onChange} suffix="%" hint="ส่งผลให้ PVD และเงินออมโตตามด้วย" />
+              <Field label="ออมต่อเดือน" name="monthlySaving" value={input.monthlySaving} onChange={onChange} suffix="บาท/ด." hint="เงินที่นำไปลงทุนต่อเดือน (ไม่รวม PVD)" />
+              <Field label="เพิ่มเงินออม/ปี" name="savingGrowth" value={input.savingGrowth} onChange={onChange} suffix="%" hint="เพิ่มอัตราออมตามเงินเดือนที่ขึ้นทุกปี" />
+              <Field label="เงินต้นที่มีอยู่" name="currentPrincipal" value={input.currentPrincipal} onChange={onChange} suffix="บาท" hint="เงินเก็บ/เงินลงทุนที่มีวันนี้ (ไม่รวม PVD)" />
+              <Field label="ผลตอบแทนก่อนเกษียณ" name="returnPre" value={input.returnPre} onChange={onChange} suffix="%" hint="ผลตอบแทนเฉลี่ยต่อปีจากหุ้น/กองทุนรวม ~7%" />
+              <Field label="ผลตอบแทนหลังเกษียณ" name="returnPost" value={input.returnPost} onChange={onChange} suffix="%" hint="หลังเกษียณจัดพอร์ตปลอดภัยขึ้น เช่น ตราสารหนี้ ~4%" />
             </Section>
 
             <Section title="ประกันสังคม (ม.33)" icon="🛡️" extra={<Toggle label="รวม" name="includeSS" value={input.includeSS} onChange={onChange} />}>
               {Number(input.includeSS) === 1 && (
                 <>
-                  <Field label="ปีที่ส่งสมทบแล้ว" name="ssCurrentYears" value={input.ssCurrentYears} onChange={onChange} suffix="ปี" hint="ครบ 15 ปี = ได้บำนาญตลอดชีพ" />
+                  <Field label="ปีที่ส่งสมทบแล้ว" name="ssCurrentYears" value={input.ssCurrentYears} onChange={onChange} suffix="ปี" hint="ครบ 15 ปี = ได้บำนาญรายเดือนตลอดชีพ" />
                   <div className="info-mini">
-                    {ss.isPension
-                      ? `คาดได้บำนาญ ~${fmtBaht(ss.monthlyPension)} บาท/เดือน (เมื่ออายุ ${ss.startAge}+, สมทบรวม ${ss.totalYears} ปี)`
-                      : `สมทบ ${ss.totalYears} ปี (<15) ได้บำเหน็จก้อนเดียว ~${fmtBaht(ss.lumpSum)} บาท`}
+                    <div>ส่งสมทบตอนนี้ <b>{fmtBaht(ss.currentMonthlyContrib)} บาท/เดือน</b> (5% × เพดาน 17,500 บาท ระยะ 1)</div>
+                    <div style={{marginTop: 4}}>
+                      {ss.isPension
+                        ? `คาดได้บำนาญ ~${fmtBaht(ss.monthlyPension)} บาท/เดือน (อายุ ${ss.startAge}+, สมทบรวม ${ss.totalYears} ปี, เพดาน ${fmtBaht(ss.phaseCap)} บาท ณ เกษียณ)`
+                        : `สมทบ ${ss.totalYears} ปี (<15) ได้บำเหน็จก้อนเดียว ~${fmtBaht(ss.lumpSum)} บาท`}
+                    </div>
+                    <div style={{marginTop: 4, opacity: 0.7, fontSize: '0.85em'}}>เพดานใหม่: 17,500 (2569-71) → 20,000 (2572-74) → 23,000 (2575+)</div>
                   </div>
                 </>
               )}
@@ -250,33 +341,33 @@ export default function App() {
             <Section title="กองทุนสำรองเลี้ยงชีพ" icon="🏦" extra={<Toggle label="รวม" name="includePVD" value={input.includePVD} onChange={onChange} />}>
               {Number(input.includePVD) === 1 && (
                 <>
-                  <Field label="เงินใน PVD ปัจจุบัน" name="pvdCurrent" value={input.pvdCurrent} onChange={onChange} suffix="บาท" />
-                  <Field label="ลูกจ้างสะสม" name="pvdEmployeeRate" value={input.pvdEmployeeRate} onChange={onChange} suffix="%" />
-                  <Field label="นายจ้างสมทบ" name="pvdEmployerRate" value={input.pvdEmployerRate} onChange={onChange} suffix="%" />
+                  <Field label="เงินใน PVD ปัจจุบัน" name="pvdCurrent" value={input.pvdCurrent} onChange={onChange} suffix="บาท" hint="ยอดสะสมใน PVD วันนี้" />
+                  <Field label="ลูกจ้างสะสม" name="pvdEmployeeRate" value={input.pvdEmployeeRate} onChange={onChange} suffix="%" hint="% ของเงินเดือนที่หักเข้า PVD" />
+                  <Field label="นายจ้างสมทบ" name="pvdEmployerRate" value={input.pvdEmployerRate} onChange={onChange} suffix="%" hint="% ที่นายจ้างจ่ายให้เพิ่มเข้า PVD" />
                   <div className="info-mini">คาดมูลค่า PVD ณ เกษียณ ~{fmtBaht(acc.pvdAtRetire)} บาท</div>
                 </>
               )}
             </Section>
 
             <Section title="ค่าใช้จ่าย &amp; ครอบครัว" icon="🏠">
-              <Field label="ค่าใช้จ่ายตัวเอง" name="monthlyExpense" value={input.monthlyExpense} onChange={onChange} suffix="บาท/ด." />
-              <Field label="จำนวนคนที่ดูแล" name="dependents" value={input.dependents} onChange={onChange} suffix="คน" />
-              <Field label="ค่าใช้จ่าย/คนที่ดูแล" name="expensePerDependent" value={input.expensePerDependent} onChange={onChange} suffix="บาท/ด." />
-              <Field label="ค่ารักษาสุขภาพ" name="healthcareYearly" value={input.healthcareYearly} onChange={onChange} suffix="บาท/ปี" />
-              <Field label="เงินเฟ้อค่ารักษา" name="healthInflation" value={input.healthInflation} onChange={onChange} suffix="%" hint="มักสูงกว่าเงินเฟ้อทั่วไป" />
+              <Field label="ค่าใช้จ่ายตัวเอง" name="monthlyExpense" value={input.monthlyExpense} onChange={onChange} suffix="บาท/ด." hint="ค่าใช้จ่ายส่วนตัว ณ ปัจจุบัน (มูลค่าเงินวันนี้) — โปรแกรมปรับเงินเฟ้อให้อัตโนมัติ" />
+              <Field label="จำนวนคนที่ดูแล" name="dependents" value={input.dependents} onChange={onChange} suffix="คน" hint="เช่น พ่อแม่ ลูก หรือผู้ที่คุณรับผิดชอบค่าใช้จ่าย" />
+              <Field label="ค่าใช้จ่าย/คนที่ดูแล" name="expensePerDependent" value={input.expensePerDependent} onChange={onChange} suffix="บาท/ด." hint="ต่อคนต่อเดือน มูลค่าเงินวันนี้ (ปรับเงินเฟ้ออัตโนมัติ)" />
+              <Field label="ค่ารักษาสุขภาพ" name="healthcareYearly" value={input.healthcareYearly} onChange={onChange} suffix="บาท/ปี" hint="รวมประกัน/ยา/หมอต่อปี มูลค่าวันนี้ (ปรับเงินเฟ้ออัตโนมัติ)" />
+              <Field label="เงินเฟ้อค่ารักษา" name="healthInflation" value={input.healthInflation} onChange={onChange} suffix="%" hint="ค่ารักษามักขึ้นเร็วกว่าเงินเฟ้อทั่วไป แนะนำ 5-7%" />
             </Section>
 
             <Section title="หนี้สิน" icon="💳">
-              <Field label="ผ่อนบ้าน" name="housePayment" value={input.housePayment} onChange={onChange} suffix="บาท/ด." />
-              <Field label="เหลือผ่อนบ้าน" name="houseYearsLeft" value={input.houseYearsLeft} onChange={onChange} suffix="ปี" />
-              <Field label="ผ่อนรถ" name="carPayment" value={input.carPayment} onChange={onChange} suffix="บาท/ด." />
-              <Field label="เหลือผ่อนรถ" name="carYearsLeft" value={input.carYearsLeft} onChange={onChange} suffix="ปี" />
+              <Field label="ผ่อนบ้าน" name="housePayment" value={input.housePayment} onChange={onChange} suffix="บาท/ด." hint="ค่างวดบ้านต่อเดือน ถ้าไม่มีให้ใส่ 0" />
+              <Field label="เหลือผ่อนบ้าน" name="houseYearsLeft" value={input.houseYearsLeft} onChange={onChange} suffix="ปี" hint="เหลืออีกกี่ปีจะหมดหนี้บ้าน" />
+              <Field label="ผ่อนรถ" name="carPayment" value={input.carPayment} onChange={onChange} suffix="บาท/ด." hint="ค่างวดรถต่อเดือน ถ้าไม่มีให้ใส่ 0" />
+              <Field label="เหลือผ่อนรถ" name="carYearsLeft" value={input.carYearsLeft} onChange={onChange} suffix="ปี" hint="เหลืออีกกี่ปีจะหมดหนี้รถ" />
             </Section>
 
             <Section title="เงินเฟ้อ &amp; เป้าหมายปันผล" icon="📈">
-              <Field label="เงินเฟ้อทั่วไป" name="inflation" value={input.inflation} onChange={onChange} suffix="%" hint="ไทยเฉลี่ย ~3%" />
-              <Field label="อยากได้ปันผล" name="desiredDividendMonthly" value={input.desiredDividendMonthly} onChange={onChange} suffix="บาท/ด." hint="มูลค่าเงินวันนี้" />
-              <Field label="อัตราปันผล" name="dividendYield" value={input.dividendYield} onChange={onChange} suffix="%/ปี" hint="REIT/หุ้นปันผล ~4-6%" />
+              <Field label="เงินเฟ้อทั่วไป" name="inflation" value={input.inflation} onChange={onChange} suffix="%" hint="ไทยเฉลี่ย ~3% ต่อปี — ใช้ปรับค่าใช้จ่ายทุกช่อง" />
+              <Field label="อยากได้ปันผล" name="desiredDividendMonthly" value={input.desiredDividendMonthly} onChange={onChange} suffix="บาท/ด." hint="รายได้ passive income ที่ต้องการ/เดือน มูลค่าเงินวันนี้ (ไม่ใช่ตอนเกษียณ)" />
+              <Field label="อัตราปันผล" name="dividendYield" value={input.dividendYield} onChange={onChange} suffix="%/ปี" hint="ผลตอบแทนปันผลจากพอร์ต เช่น REIT/หุ้นปันผล ~4-6%" />
             </Section>
           </div>
 
@@ -304,6 +395,9 @@ export default function App() {
               <Stat label="รายได้/เดือน หลังเกษียณ" value={fmtBaht(result.monthlyIncomeFromNest)} sub={ss.isPension ? `รวมบำนาญ ปกส. ${fmtBaht(ss.monthlyPension)}` : 'จากเงินก้อน'} />
               <Stat label="ใช้เงินหลังเกษียณ" value={`${req.yearsInRetire} ปี`} sub={`อายุ ${input.retireAge}-${input.lifeExpectancy}`} />
             </div>
+
+            {/* คำแนะนำ */}
+            <SuggestionsCard sug={suggestions} input={input} />
 
             {/* องค์ประกอบสินทรัพย์ */}
             <div className="card">
@@ -402,7 +496,7 @@ export default function App() {
             </div>
 
             <footer className="foot">
-              ⚠️ ตัวเลขเป็นการประมาณการเพื่อวางแผนเบื้องต้น ไม่ใช่คำแนะนำการลงทุน · บำนาญ ปกส. คำนวณตามสูตร ม.33 (เพดานค่าจ้าง 15,000)
+              ⚠️ ตัวเลขเป็นการประมาณการเพื่อวางแผนเบื้องต้น ไม่ใช่คำแนะนำการลงทุน · บำนาญ ปกส. คำนวณตามสูตร ม.33 โดยใช้เพดานค่าจ้างระยะปัจจุบัน 17,500 บาท (พ.ศ. 2569-2571)
             </footer>
           </div>
         </div>

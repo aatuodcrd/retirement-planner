@@ -216,3 +216,19 @@ tbody tr:hover { background: #ffffff08; }
 .compare-table td.neg { color: var(--bad); }
 
 .foot { font-size: 11px; color: var(--muted); text-align: center; padding: 8px 12px 4px; }
+
+/* ---------- suggestions card ---------- */
+.sug-intro { font-size: 12px; color: var(--muted); margin-bottom: 12px; }
+.suggestions-list { display: flex; flex-direction: column; gap: 8px; }
+.sug-item {
+  display: flex; align-items: flex-start; gap: 12px;
+  padding: 11px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: #ffffff05;
+  font-size: 13px; line-height: 1.6;
+}
+.sug-item.primary { border-color: #4f8cff40; background: #4f8cff08; }
+.sug-item.good    { border-color: #2ecc7140; background: #2ecc7108; }
+.sug-item.tip     { border-color: #ff9f4340; background: #ff9f4308; }
+.sug-icon { font-size: 18px; flex-shrink: 0; margin-top: 1px; }
