@@ -17,7 +17,7 @@
 - **แยก scroll ซ้าย-ขวา** เต็มจอ, บันทึกอัตโนมัติลง localStorage
 
 ### หน้าเปรียบเทียบหลายแผน
-![หน้าเทียบ](docs/screenshot-compare-full.png)
+![หน้าเทียบ](docs/screenshot-compare.png)
 
 ## 🚀 วิธีรัน
 
